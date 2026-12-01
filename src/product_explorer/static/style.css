@@ -75,3 +75,13 @@ kbd { background: var(--card); border: 1px solid var(--border); border-bottom-wi
 #graph .analysis-details, #graph .rejected-row { flex: none; }
 
 .action b, .analysis-stage { min-width: 0; overflow-wrap: anywhere; }
+
+/* Assembly endpoint selection and nominal timing controls. */
+[hidden] { display: none !important; }
+.planning-bar { flex-wrap: wrap; flex: none; }
+#gstatus { flex: 1 1 100%; }
+.assembly-options { padding: 8px 14px; border-bottom: 1px solid var(--border); flex: none; }
+.assembly-options .bar { padding: 8px 0 0; border: 0; flex-wrap: wrap; }
+.assembly-options label { font-size: 12px; }
+.overlay { flex-wrap: wrap; }
+.badges { flex-wrap: wrap; max-width: 65%; }

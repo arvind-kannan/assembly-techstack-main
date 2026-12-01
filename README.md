@@ -47,6 +47,9 @@ python examples/extract_disassembly_graph.py
 python examples/run_product_explorer.py --product emo_sr_v2   # Product explorer in the browser
 ```
 
+The explorer also supports [assembly by disassembly](docs/product_explorer_assembly.md): select start and goal part sets, generate the removal graph and explore its assembly-process reversal.
+
+
 No install is needed: `import disassembly_pomdp` adds the repo root (for `crc_disassembly_sequence_generator`) and `crc_diss_assembly_dataclasses/src` to `sys.path`, so tests, examples and tools run from any shell without `PYTHONPATH`. `pytest.ini` lists the same folders.
 
 ## Documentation

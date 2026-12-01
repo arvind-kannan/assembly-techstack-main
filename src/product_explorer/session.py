@@ -23,7 +23,6 @@ import json
 import math
 import re
 import threading
-from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -60,13 +59,18 @@ from disassembly_pomdp.graph_extraction import (
     DisassemblyGraphAgent,
     check_extraction_depth,
 )
-from disassembly_pomdp.graph_reversal import complete_by_reversal
+from disassembly_pomdp.graph_reversal import (
+    AssemblyConstants,
+    assembly_by_reversal,
+    complete_by_reversal,
+)
 from disassembly_pomdp.parallel_geometry import ParallelGeometrySettings
 from disassembly_pomdp.product_model import ProductModel
 from disassembly_pomdp.rendering import _PALETTE, HIGHLIGHT_COLOR
 from disassembly_pomdp.screwing_capability import ScrewingCapability
 from mrtamp.cell_file import load_cell_file
 from mrtamp.screw_groups import groups_naming_unknown_parts, parts_without_position
+from product_explorer.assembly_mode import disassembly_seed
 from product_explorer.graph_analysis import analysis_view, export_analysis
 from product_explorer.mesh_import import (
     ImportCancelled,
@@ -891,6 +895,8 @@ class ExplorerSession:
         if self._removed is not None:
             return list(self._removed)
         g = self._graph
+        if g is not None and g.graph.graph.get("mode") == "assembly":
+            return sorted(set(self.part_names) - set(g.nodes[self.current]))
         return (
             []
             if g is None
@@ -940,6 +946,10 @@ class ExplorerSession:
         n_robots: int = 2,
         collapse_parallel_screws: bool = True,
         min_separation: float = 50.0,
+        mode: str = "disassembly",
+        assembly_start_parts: list[str] | None = None,
+        assembly_end_parts: list[str] | None = None,
+        assembly_timing: dict | None = None,
     ) -> threading.Thread:
         """Start Rebuild (Generate graph) in a background thread; progress goes to `self.job`.
         `extraction_depth`: down to the disassembled states (default) or a full teardown."""
@@ -948,7 +958,31 @@ class ExplorerSession:
             check_extraction_depth(extraction_depth)
             DisassemblyGraphAgent._check_parallel_options(n_robots, False)
             ParallelGeometrySettings(min_separation=min_separation)
-        except ValueError as e:
+            if mode not in ("assembly", "disassembly"):
+                raise ValueError("Unknown planning mode")
+            if mode == "assembly":
+                assembly_start_parts = list(
+                    self.setup["base_parts"]
+                    if assembly_start_parts is None
+                    else assembly_start_parts
+                )
+                assembly_end_parts = list(
+                    self.part_names
+                    if assembly_end_parts is None
+                    else assembly_end_parts
+                )
+                disassembly_seed(
+                    self.assembly,
+                    self.setup["base_parts"],
+                    assembly_start_parts,
+                    assembly_end_parts,
+                )
+            constants = AssemblyConstants(**(assembly_timing or {}))
+            if any(not math.isfinite(v) or v < 0 for v in vars(constants).values()):
+                raise ValueError(
+                    "Assembly timing allowances must be finite and nonnegative"
+                )
+        except (ValueError, TypeError) as e:
             raise ExplorerError(str(e)) from e
         with self.lock:
             if self.job.running:
@@ -969,6 +1003,10 @@ class ExplorerSession:
                 n_robots,
                 collapse_parallel_screws,
                 min_separation,
+                mode,
+                assembly_start_parts,
+                assembly_end_parts,
+                constants,
             ),
             daemon=True,
         )
@@ -987,10 +1025,23 @@ class ExplorerSession:
         n_robots: int = 2,
         collapse_parallel_screws: bool = True,
         min_separation: float = 50.0,
+        mode: str = "disassembly",
+        assembly_start_parts: list[str] | None = None,
+        assembly_end_parts: list[str] | None = None,
+        assembly_constants: AssemblyConstants = AssemblyConstants(),
     ) -> None:
         job = self.job
         try:
+            if mode == "assembly":
+                assembly, setup = disassembly_seed(
+                    assembly,
+                    setup["base_parts"],
+                    assembly_start_parts,
+                    assembly_end_parts,
+                )
             agent = _agent_for(assembly, setup, cell)
+            if mode == "assembly":
+                agent.protected_parts = frozenset(assembly_start_parts)
             agent.parallel_geometry = ParallelGeometrySettings(
                 min_separation=min_separation
             )
@@ -1000,7 +1051,7 @@ class ExplorerSession:
 
             graph = agent.build_graph(
                 verbose=False,
-                collapse_screw_groups=not parallel,
+                collapse_screw_groups=not parallel and mode != "assembly",
                 parallel=parallel,
                 n_robots=n_robots,
                 collapse_parallel_screws=collapse_parallel_screws,
@@ -1009,6 +1060,14 @@ class ExplorerSession:
             )
             if parallel:
                 graph.graph["min_separation"] = min_separation
+            if mode == "assembly":
+                graph = assembly_by_reversal(
+                    graph,
+                    assembly_start_parts,
+                    assembly_end_parts,
+                    (Cell() if cell is None else cell.cell).robots,
+                    assembly_constants,
+                )
             with self.lock:
                 if product_id != self._product_id:
                     return  # another product was loaded meanwhile
@@ -1027,7 +1086,9 @@ class ExplorerSession:
                 self._graph, self._removed = g, None
                 self._warn_about_unknown_group_screws()
                 self._state = self._available = None
-                self.path = [] if node is None else _path_to(g, node)
+                self.path = (
+                    [] if node is None or mode == "assembly" else _path_to(g, node)
+                )
                 self.recording, self.recorded = False, []
         except Exception as e:  # shown in the UI; the old graph stays
             job.error = f"{type(e).__name__}: {e}"
@@ -1116,6 +1177,27 @@ class ExplorerSession:
         self._need_product()
         if part not in self.part_names:
             raise ExplorerError(f"Unknown part {part}")
+        if (
+            self._graph is not None
+            and not self.stale()
+            and self._graph.graph.graph.get("mode") == "assembly"
+        ):
+            available = any(
+                part in _step_targets(self._graph.graph.edges[self._graph.edges[e]])
+                for e in self.next_steps()
+            )
+            text = (
+                "already assembled"
+                if part in self.parts_present()
+                else "can be assembled in a next step"
+                if available
+                else "not available in a next assembly step"
+            )
+            return {
+                "part": part,
+                "available": available,
+                "text": f"{part}: {text} (process reversal; assembly motion not checked)",
+            }
         if part not in self.parts_present():
             return {
                 "part": part,
@@ -1595,20 +1677,15 @@ def _renamed_meshes(meshes: dict, renames: dict) -> dict:
 
 
 def _path_to(g: _Graph, node: str) -> list[str]:
-    """Edges of a shortest path from the start state to `node`."""
-    edge_of = {(u, v): e for e, (u, v, _k) in g.edges.items()}
-    prev, queue = {g.nodes[g.root]: None}, deque([g.nodes[g.root]])
-    while queue:
-        u = queue.popleft()
-        for v in g.graph.successors(u):
-            if v not in prev:
-                prev[v] = u
-                queue.append(v)
-    path, v = [], g.nodes[node]
-    while prev[v] is not None:
-        path.append(edge_of[(prev[v], v)])
-        v = prev[v]
-    return path[::-1]
+    """Exact edges of a minimum-time route, matching the analysis shortest-path view."""
+    states = nx.shortest_path(
+        g.graph, g.nodes[g.root], g.nodes[node], weight="action_time"
+    )
+    ids = {edge: name for name, edge in g.edges.items()}
+    return [
+        ids[(u, v, min(g.graph[u][v], key=lambda k: g.graph[u][v][k]["action_time"]))]
+        for u, v in zip(states, states[1:])
+    ]
 
 
 def _bounds(assembly) -> tuple[np.ndarray, np.ndarray]:
@@ -1655,6 +1732,13 @@ def _edge_view(g: _Graph, e: str) -> dict:
             for key in (
                 "label",
                 "capability",
+                "process",
+                "inverse",
+                "assembly_operations",
+                "assembly_robot",
+                "assembly_feasibility",
+                "timing_basis",
+                "source_action_time",
                 "tool",
                 "target_part",
                 "action_time",

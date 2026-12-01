@@ -8,12 +8,11 @@ simulation reports such problems as infeasible operations.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+import math
+from dataclasses import asdict, dataclass
 
 import networkx as nx
 from diss_assembly_dataclasses.process import Process
-
-from disassembly_pomdp.graph_steps import Step
 
 _INVERSE_PROCESS = {
     Process.GRIPPING: Process.INSERTING,
@@ -42,32 +41,205 @@ def complete_by_reversal(
     """A copy of `graph` with an inverse step (marked `inverse`) added for every reversible step."""
     complete = copy.deepcopy(graph)
     for u, v, attrs in graph.edges(data=True):
-        step = Step.from_edge(attrs)
-        process = _INVERSE_PROCESS.get(step.process)
+        inverse = inverse_action(attrs, constants)
+        if inverse is not None:
+            complete.add_edge(v, u, **inverse)
+    return complete
+
+
+def inverse_action(
+    attrs: dict, constants: AssemblyConstants = AssemblyConstants()
+) -> dict | None:
+    """Reverse an atomic action, simultaneous stage, or ordered screw batch.
+
+    This is symbolic process reversal, not a new assembly feasibility test.
+    Atomic inserting actions carry grip/place/release phases using the existing
+    Process values. Batch stages reverse order; operations within a stage remain simultaneous.
+    """
+    if attrs.get("inverse"):
+        return None
+    if attrs.get("stages"):
+        stages = [inverse_action(s, constants) for s in reversed(attrs["stages"])]
+        if any(s is None for s in stages):
+            return None
+        result = copy.deepcopy(attrs)
+        result.update(
+            stages=stages,
+            operations=[o for s in stages for o in s.get("operations", [s])],
+            action_time=sum(s["action_time"] for s in stages),
+        )
+    elif attrs.get("operations"):
+        operations = [inverse_action(o, constants) for o in attrs["operations"]]
+        if any(o is None for o in operations):
+            return None
+        result = copy.deepcopy(attrs)
+        result.update(
+            operations=operations, action_time=max(o["action_time"] for o in operations)
+        )
+    else:
+        process = _INVERSE_PROCESS.get(attrs.get("process"))
         if process is None:
-            continue  # milling is one-way
+            return None
+        result = copy.deepcopy(attrs)
+        path_time = attrs.get("path_duration")
+        base = float(attrs["action_time"] if path_time is None else path_time)
+        if not math.isfinite(base) or base < 0:
+            raise ValueError("Assembly reversal needs finite nonnegative action times")
+        target, tool = attrs["target_part"], attrs.get("tool")
         if process is Process.SCREWING_IN:
-            action_time, supply_time = step.action_time + constants.screw_in_time, None
+            duration = base + constants.screw_in_time
+            phases = [
+                {
+                    "process": process.value,
+                    "target_part": target,
+                    "tool": tool,
+                    "action_time": duration,
+                }
+            ]
         else:
-            action_time = (
-                step.action_time
+            result["supply_time"] = constants.supply_travel_time
+            duration = (
+                base
                 + constants.supply_travel_time
                 + constants.insert_approach_time
                 + constants.insert_feed_time
             )
-            supply_time = constants.supply_travel_time
-        inverse = Step(
-            process=process,
-            target_part=step.target_part,
-            tool=step.tool,
-            action_time=action_time,
-            inverse=True,
-            direction=None
-            if step.direction is None
-            else tuple(-x for x in step.direction),
-            screw_head=step.screw_head,
-            supply_time=supply_time,
-            label=f"inverse:{step.target_part} [{step.tool}]",
+            phases = [
+                {
+                    "process": Process.GRIPPING.value,
+                    "target_part": target,
+                    "tool": tool,
+                    "action_time": constants.supply_travel_time,
+                },
+                {
+                    "process": Process.INSERTING.value,
+                    "target_part": target,
+                    "tool": tool,
+                    "action_time": base
+                    + constants.insert_approach_time
+                    + constants.insert_feed_time,
+                },
+                {
+                    "process": Process.RELEASING.value,
+                    "target_part": target,
+                    "tool": tool,
+                    "action_time": 0.0,
+                },
+            ]
+        result.update(
+            process=process.value,
+            capability="ScrewingIn"
+            if process is Process.SCREWING_IN
+            else "GrippingAndPlacing",
+            action_time=duration,
+            assembly_operations=phases,
+            timing_basis="reversed_path_duration"
+            if path_time is not None
+            else "removal_action_estimate",
         )
-        complete.add_edge(v, u, **inverse.to_attrs())
-    return complete
+        if attrs.get("direction") is not None:
+            result["direction"] = [-float(x) for x in attrs["direction"]]
+    result.update(
+        inverse=True,
+        source_action_time=float(attrs["action_time"]),
+        assembly_feasibility="not_checked",
+    )
+    for key in (
+        "geometry_check",
+        "feasibility",
+        "unlocked_parts",
+        "batch_stop_reason",
+        "certified_screw_parts",
+        "cap_idx",
+        "raw_action",
+        "alternatives",
+    ):
+        if key in result:
+            result["source_" + key] = result.pop(key)
+    if result.get("operations"):
+        result["target_parts"] = [o["target_part"] for o in result["operations"]]
+    targets = result.get("target_parts", [result.get("target_part")])
+    result["label"] = "Assemble " + " + ".join(str(t) for t in targets if t is not None)
+    return result
+
+
+def _assign_assembly_robots(attrs, robots):
+    """Require one compatible robot per simultaneous operation, reused across timed stages."""
+    if attrs.get("stages"):
+        return all(_assign_assembly_robots(stage, robots) for stage in attrs["stages"])
+    operations = attrs.get("operations", [attrs])
+    matching = nx.Graph()
+    for i, operation in enumerate(operations):
+        needed = {Process(p["process"]) for p in operation["assembly_operations"]}
+        eligible = [
+            r
+            for r in robots
+            if operation.get("tool") in r.tools and needed <= set(r.capabilities)
+        ]
+        if not eligible:
+            return False
+        for robot in eligible:
+            matching.add_edge(("op", i), ("robot", robot.id))
+    left = [("op", i) for i in range(len(operations))]
+    match = nx.algorithms.bipartite.maximum_matching(matching, top_nodes=left)
+    if any(n not in match for n in left):
+        return False
+    for i, operation in enumerate(operations):
+        operation["assembly_robot"] = match[("op", i)][1]
+        for phase in operation["assembly_operations"]:
+            phase["robot"] = operation["assembly_robot"]
+    return True
+
+
+def assembly_by_reversal(graph, start, goal, robots, constants=AssemblyConstants()):
+    """Assembly-only graph between exact states, using reversible disassembly edges (ADR-0005)."""
+    for value in asdict(constants).values():
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(
+                "Assembly timing allowances must be finite and nonnegative"
+            )
+    start, goal = tuple(sorted(start)), tuple(sorted(goal))
+    if not set(start) <= set(goal):
+        raise ValueError(
+            "The starting assembly state must be a subset of the ending state"
+        )
+    reversed_graph = nx.MultiDiGraph(**copy.deepcopy(graph.graph))
+    reversed_graph.add_nodes_from(
+        (n, copy.deepcopy(d)) for n, d in graph.nodes(data=True)
+    )
+    unsupported = 0
+    for u, v, attrs in graph.edges(data=True):
+        inverse = inverse_action(attrs, constants)
+        if inverse is None or not _assign_assembly_robots(inverse, robots):
+            unsupported += 1
+            continue
+        reversed_graph.add_edge(v, u, **inverse)
+    if (
+        start not in reversed_graph
+        or goal not in reversed_graph
+        or not nx.has_path(reversed_graph, start, goal)
+    ):
+        raise ValueError(
+            "No assembly route joins the selected states using reversible processes and the cell's assembly capabilities"
+        )
+    keep = (nx.descendants(reversed_graph, start) | {start}) & (
+        nx.ancestors(reversed_graph, goal) | {goal}
+    )
+    result = reversed_graph.subgraph(keep).copy()
+    for n, depth in nx.single_source_shortest_path_length(result, start).items():
+        result.nodes[n].update(
+            depth=depth,
+            is_goal=n == goal,
+            parts_present=list(n),
+            parts_removed=sorted(set(goal) - set(n)),
+            parts_added=sorted(set(n) - set(start)),
+        )
+    result.graph.update(
+        mode="assembly",
+        assembly_start_parts=list(start),
+        assembly_end_parts=list(goal),
+        assembly_feasibility="not_checked",
+        assembly_constants=asdict(constants),
+        unsupported_inverse_steps=unsupported,
+    )
+    return result

@@ -96,7 +96,8 @@ def plot_shortest_path(graph: nx.MultiDiGraph, path: str | Path | None = None):
         ax.text(
             0,
             positions[i],
-            f"{prefix}\n{remaining} parts remaining",
+            f"{prefix}\n{remaining} parts "
+            + ("assembled" if graph.graph.get("mode") == "assembly" else "remaining"),
             ha="center",
             va="center",
             bbox=dict(
@@ -122,7 +123,14 @@ def plot_shortest_path(graph: nx.MultiDiGraph, path: str | Path | None = None):
             for operation in stage.get("operations", [stage]):
                 name = operation.get("target_part", operation.get("label", "Removal"))
                 tool = operation.get("tool")
-                lines.append(f"Remove {name}" + (f" [{tool}]" if tool else ""))
+                verb = (
+                    "Screw in"
+                    if operation.get("process") == "screwing_in"
+                    else "Grip/place"
+                    if operation.get("process") == "inserting"
+                    else "Remove"
+                )
+                lines.append(f"{verb} {name}" + (f" [{tool}]" if tool else ""))
         lines.append(f"Duration: {attrs['action_time']:.2f} s")
         ax.annotate(
             "",
@@ -142,7 +150,12 @@ def plot_shortest_path(graph: nx.MultiDiGraph, path: str | Path | None = None):
     ax.set_xlim(-1.2, 3.5)
     ax.set_ylim(positions[-1] - 1, 1)
     ax.set_title(
-        f"Shortest disassembly sequence\nTotal synchronized-stage time: {selected.graph['total_action_time']:.2f} s"
+        (
+            "Shortest assembly-by-reversal sequence"
+            if graph.graph.get("mode") == "assembly"
+            else "Shortest disassembly sequence"
+        )
+        + f"\nTotal synchronized-stage time: {selected.graph['total_action_time']:.2f} s"
     )
     ax.axis("off")
     fig.tight_layout()

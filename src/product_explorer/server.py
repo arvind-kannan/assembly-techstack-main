@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, WebSocket
 from fastapi.responses import FileResponse
@@ -123,6 +124,10 @@ class OutDir(BaseModel):
 
 
 class Generate(BaseModel):
+    mode: Literal["disassembly", "assembly"] = "disassembly"
+    assembly_start_parts: list[str] | None = None
+    assembly_end_parts: list[str] | None = None
+    assembly_timing: dict[str, float] | None = None
     extraction_depth: str = DISASSEMBLED_STATES
     parallel: bool = False
     n_robots: int = Field(default=2, ge=1, strict=True)
@@ -137,9 +142,9 @@ def create_app(
     app = FastAPI(title="Product explorer")
     app.state.session = session
 
-    def run(command, *args):
+    def run(command, *args, **kwargs):
         """Run a session command and answer with the new view."""
-        _guarded(command, *args)
+        _guarded(command, *args, **kwargs)
         return session.view()
 
     @app.get("/")
@@ -265,6 +270,16 @@ def create_app(
             options.n_robots,
             options.collapse_parallel_screws,
             options.min_separation,
+            **(
+                {
+                    "mode": options.mode,
+                    "assembly_start_parts": options.assembly_start_parts,
+                    "assembly_end_parts": options.assembly_end_parts,
+                    "assembly_timing": options.assembly_timing,
+                }
+                if options.mode != "disassembly"
+                else {}
+            ),
         )
 
     @app.post("/api/step")
@@ -322,9 +337,9 @@ def create_app(
     return app
 
 
-def _guarded(command, *args):
+def _guarded(command, *args, **kwargs):
     try:
-        return command(*args)
+        return command(*args, **kwargs)
     except Conflict as e:
         raise HTTPException(409, str(e)) from e
     except ExplorerError as e:

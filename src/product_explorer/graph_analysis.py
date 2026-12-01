@@ -26,12 +26,25 @@ def analysis_view(graph, agent, node_ids, edges):
         shortest = {"edges": [], "total_time": None, "error": str(error)}
     rejected = []
     diagnostic = getattr(agent, "rejected_parallel_graph", nx.MultiDiGraph())
-    for source, _, attrs in diagnostic.edges(data=True):
+    for source, _, attrs in (
+        [] if graph.graph.get("mode") == "assembly" else diagnostic.edges(data=True)
+    ):
         state = tuple(diagnostic.nodes[source]["parts_present"])
         rejected.append(
             {"source": node_ids.get(state), "parts_present": list(state), **attrs}
         )
     return {
+        **{
+            k: graph.graph.get(k)
+            for k in (
+                "mode",
+                "assembly_start_parts",
+                "assembly_end_parts",
+                "assembly_constants",
+                "assembly_feasibility",
+                "unsupported_inverse_steps",
+            )
+        },
         "parallel": bool(graph.graph.get("parallel")),
         "n_robots": graph.graph.get("n_robots", 1),
         "collapse_parallel_screws": graph.graph.get("collapse_parallel_screws", False),
@@ -53,6 +66,9 @@ def export_analysis(graph, agent, out_dir):
     for extension in ("json", "pkl"):
         save_graph(graph, out / f"graph.{extension}")
     rejected = getattr(agent, "rejected_parallel_graph", nx.MultiDiGraph())
+    if graph.graph.get("mode") == "assembly":
+        save_graph(rejected, out / "source_disassembly_rejected_parallel_graph.json")
+        rejected = nx.MultiDiGraph()
     for extension in ("json", "pkl"):
         save_graph(rejected, out / f"rejected_parallel_graph.{extension}")
     figure = (plot_parallel_graph if graph.graph.get("parallel") else plot_graph)(

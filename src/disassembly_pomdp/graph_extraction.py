@@ -157,6 +157,8 @@ class DisassemblyGraphAgent:
         parallel_geometry: Optional[ParallelGeometrySettings] = None,
     ):
         self.parallel_geometry = parallel_geometry or ParallelGeometrySettings()
+        # Bounded disassembly may hold an initial subassembly fixed, including screws.
+        self.protected_parts: frozenset[str] = frozenset()
         self.last_parallel_check = {}
         self.rejected_parallel_graph = nx.MultiDiGraph()
         self.env = env
@@ -236,6 +238,12 @@ class DisassemblyGraphAgent:
             return None
 
         tool_name = getattr(semantic_action, "tool_name", None)
+        target = getattr(semantic_action, "screw_part_name", None) or getattr(
+            semantic_action, "part_name", None
+        )
+        if target in getattr(self, "protected_parts", ()):
+            self._bump("masked:base_part", {"part": target})
+            return None
 
         try:
             masked, reason, _details = cap.predecode_mask_reason(
@@ -309,6 +317,13 @@ class DisassemblyGraphAgent:
         direction = None
         if op is not None and isinstance(getattr(op, "data", None), dict):
             direction = op.data.get("direction")
+            path_duration = op.data.get("path_duration")
+            if (
+                path_duration is not None
+                and np.isfinite(path_duration)
+                and path_duration >= 0
+            ):
+                edge_attrs["path_duration"] = float(path_duration)
         if direction is not None:
             edge_attrs["direction"] = [float(x) for x in direction]
 
@@ -1078,7 +1093,7 @@ def plot_graph(graph: nx.MultiDiGraph, path: Optional[str | Path] = None):
     layers = {}
 
     for node in graph.nodes():
-        layers[node] = max_parts - len(node)
+        layers[node] = graph.nodes[node].get("depth", 0) if graph.graph.get("mode") == "assembly" else max_parts - len(node)
 
     # --------------------------------------------------
     # 2. Generate hierarchical positions
@@ -1222,7 +1237,7 @@ def plot_graph(graph: nx.MultiDiGraph, path: Optional[str | Path] = None):
     # --------------------------------------------------
 
     ax.set_title(
-        "Disassembly Sequence Graph",
+        "Assembly by reversal" if graph.graph.get("mode") == "assembly" else "Disassembly Sequence Graph",
         fontsize=16,
         fontweight="bold",
         pad=20
@@ -1270,17 +1285,32 @@ def plot_parallel_graph(graph: nx.MultiDiGraph, path: Optional[str | Path] = Non
         for count in sorted(set(counts.values()), reverse=True):
             nodes = sorted((n for n in graph if counts[n] == count), key=repr)
             for i, node in enumerate(nodes):
-                pos[node] = ((i - (len(nodes) - 1) / 2) * 3, count - max_parts)
+                pos[node] = (
+                    (i - (len(nodes) - 1) / 2) * 3,
+                    -graph.nodes[node].get("depth", 0)
+                    if graph.graph.get("mode") == "assembly"
+                    else count - max_parts,
+                )
 
     labels, colors = {}, []
     for node, data in graph.nodes(data=True):
-        start = counts[node] == max_parts
+        start = (
+            data.get("depth") == 0
+            if graph.graph.get("mode") == "assembly"
+            else counts[node] == max_parts
+        )
         goal = data.get("is_goal", False)
         prefix = "START\n" if start else "GOAL\n" if goal else ""
         removed = data.get("parts_removed", [])
         text = ", ".join(removed[:3]) + (", …" if len(removed) > 3 else "")
         labels[node] = f"{prefix}{counts[node]} parts" + (
-            f"\nRemoved: {text}" if text else ""
+            (
+                f"\nTo add: {text}"
+                if graph.graph.get("mode") == "assembly"
+                else f"\nRemoved: {text}"
+            )
+            if text
+            else ""
         )
         colors.append("#8ecae6" if start else "#90be6d" if goal else "#eeeeee")
     nx.draw_networkx_nodes(graph, pos, node_color=colors, node_size=2100, ax=ax)
@@ -1301,7 +1331,10 @@ def plot_parallel_graph(graph: nx.MultiDiGraph, path: Optional[str | Path] = Non
                 )
                 + " + ".join(attrs["target_parts"])
                 if parallel
-                else "Remove " + attrs.get("target_part", "")
+                else (
+                    "Assemble " if graph.graph.get("mode") == "assembly" else "Remove "
+                )
+                + attrs.get("target_part", "")
             )
             text += f"\n{attrs['action_time']:.1f} s"
             nx.draw_networkx_edges(
@@ -1325,7 +1358,11 @@ def plot_parallel_graph(graph: nx.MultiDiGraph, path: Optional[str | Path] = Non
                 label_pos=0.35 + 0.3 * (i + 1) / (len(edges) + 1),
                 ax=ax,
             )
-    ax.set_title("Parallel sequence graph — synchronized stages (geometry screened)")
+    ax.set_title(
+        "Assembly by reversal — synchronized stages (assembly motion not checked)"
+        if graph.graph.get("mode") == "assembly"
+        else "Parallel sequence graph — synchronized stages (geometry screened)"
+    )
     ax.axis("off")
     fig.tight_layout()
     if path is not None:

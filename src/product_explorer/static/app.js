@@ -35,7 +35,7 @@ const stale = () => !!(graph() && graph().stale);
 const stepTargets = e => e.target_parts || (e.target_part ? [e.target_part] : []);
 const stepLabel = e => stepTargets(e).join(' + ');
 const stepDisplay = e => { const names = stepTargets(e); return names.slice(0, 3).join(' + ') + (names.length > 3 ? ` + ${names.length - 3} more` : ''); };
-const stepSummary = e => e.screw_macro ? `Screw batch · ${stepTargets(e).length} screws · ${e.n_stages} stages` : e.parallel ? 'Parallel removal' : `${(e.capability || '').replace('Capability', '')} · ${e.tool || ''}`;
+const stepSummary = e => e.screw_macro ? `${e.inverse ? 'Screw-in' : 'Screw'} batch · ${stepTargets(e).length} screws · ${e.n_stages} stages` : e.parallel ? (e.inverse ? 'Parallel assembly' : 'Parallel removal') : e.process === 'inserting' ? `Grip → place → release · ${e.tool || ''}` : e.process === 'screwing_in' ? `Screw in · ${e.tool || ''}` : `${(e.capability || '').replace('Capability', '')} · ${e.tool || ''}`;
 const partColor = (n) => { const c = (MESH && MESH.parts[n] || {}).color || [.6, .6, .6]; return `rgb(${c.map(v => Math.round(v * 255)).join(',')})`; };
 
 // ============================================================ 3D viewport (three.js)
@@ -80,9 +80,10 @@ function createViewport(host) {
   const isScrew = (e) => /screw/i.test(e.capability);
   function place(m, e, t) {   // part m moved t (0..1) along the removal of step e
     const d = new THREE.Vector3(...(e.direction || [0, 0, 1])).normalize(), travel = m.userData.d * 1.4;
-    m.position.copy(d.clone().multiplyScalar(t * travel));
+    const fraction = e.inverse ? t - 1 : t;
+    m.position.copy(d.clone().multiplyScalar(fraction * travel));
     if (isScrew(e)) {   // spin about the screw axis through the part's centre
-      const q = new THREE.Quaternion().setFromAxisAngle(d, t * Math.PI * 4), c = m.userData.c;
+      const q = new THREE.Quaternion().setFromAxisAngle(d, fraction * Math.PI * 4), c = m.userData.c;
       m.position.add(c.clone().sub(c.clone().applyQuaternion(q))); m.quaternion.copy(q);
     } else m.quaternion.identity();
   }
@@ -105,17 +106,17 @@ function createViewport(host) {
     const present = new Set(V ? V.parts_present : []);
     for (const [name, m] of Object.entries(meshes)) {
       const special = name === UI.picked || (UI.hovered && stepTargets(UI.hovered).includes(name)) || (anim.on && name === anim.m.name);
-      m.visible = present.has(name);
+      m.visible = Boolean(present.has(name) || (anim.on && name === anim.m.name) || (UI.hovered?.inverse && stepTargets(UI.hovered).includes(name)));
       m.material.color.copy(name === UI.picked ? new THREE.Color(1, .65, .1) : UI.hovered && stepTargets(UI.hovered).includes(name) ? new THREE.Color(...MESH.highlight_color) : m.userData.color);
       m.material.transparent = UI.xray && !special; m.material.opacity = m.material.transparent ? .18 : 1; m.material.depthWrite = !m.material.transparent;
       if (!(anim.on && m === anim.m)) {
-        if (UI.hovered && stepTargets(UI.hovered).includes(name)) place(m, UI.hovered, (Math.sin(performance.now() / 1000 * 3.2) + 1) * .04);
+        if (UI.hovered && stepTargets(UI.hovered).includes(name)) place(m, UI.hovered, (UI.hovered.inverse ? .92 : 0) + (Math.sin(performance.now() / 1000 * 3.2) + 1) * .04);
         else { m.position.set(0, 0, 0); m.quaternion.identity(); }
       }
     }
     if (anim.on) {
       const t = Math.min(1, (performance.now() - anim.t0) / anim.dur); place(anim.m, anim.e, t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-      if (t >= 1) { anim.on = false; anim.done(); }
+      if (t >= 1 && !anim.finishing) { anim.finishing = true; Promise.resolve(anim.done()).catch(() => {}).finally(() => { anim.on = false; anim.finishing = false; }); }
     }
     controls.update(); renderer.render(scene, camera);
   })();
@@ -161,8 +162,14 @@ async function generate() {
     parallel: document.getElementById('parallel').checked,
     n_robots: Number(document.getElementById('robots').value),
     collapse_parallel_screws: document.getElementById('collapse-parallel').checked,
-    min_separation: Number(document.getElementById('min-separation').value)
+    min_separation: Number(document.getElementById('min-separation').value),
+    ...(document.getElementById('planning-mode').value === 'assembly' ? {
+      mode: 'assembly', assembly_start_parts: UI.assemblyStart || V.setup.base_parts,
+      assembly_end_parts: UI.assemblyEnd || V.product.parts,
+      assembly_timing: Object.fromEntries(['screw_in_time','supply_travel_time','insert_approach_time','insert_feed_time'].map(k => [k, Number(document.getElementById(k).value)]))
+    } : {})
   });
+  if (document.getElementById('planning-mode').value === 'assembly') { UI.graphView = 'shortest'; document.getElementById('graph-view').value = 'shortest'; }
   watchJob();
 }
 async function updateMeshes(body) {
@@ -174,7 +181,7 @@ async function importFolder(body) {
   watchJob();
 }
 function play(id) {
-  if (VIEW.busy() || stale()) return;
+  if (VIEW.busy() || stale() || V.job.running) return;
   UI.hovered = null; UI.picked = null;
   // Grouped steps update the complete assembly state atomically. They are
   // not animated as one part or presented as robot motion trajectories.
@@ -357,12 +364,16 @@ function buildLeft() {
 // ============================================================ right pane: graph + next steps
 function buildRight() {
   const right = document.getElementById('right');
-  const bar = el('div', 'bar'); right.append(bar);
+  const bar = el('div', 'bar planning-bar'); right.append(bar);
   const bGen = el('button', 'btn pri', 'Generate graph'), bExp = el('button', 'btn', 'Export ▾'), status = el('span', 'pill'); status.id = 'gstatus';
   // the extraction depth, chosen when the graph is generated (AT 269); the export records it
   const depth = el('select', 'btn', Object.entries(DEPTHS).map(([v, label]) => `<option value="${v}">${label}</option>`).join(''));
   depth.id = 'depth'; depth.title = 'Extraction depth: stop where every target part is removed, or remove parts until none comes out';
-  bar.append(bGen, depth, bExp, el('span', 'grow'), status);
+  const mode = el('select', 'btn', '<option value="disassembly">Disassembly</option><option value="assembly">Assembly by reversal</option>'); mode.id = 'planning-mode';
+  const states = el('button', 'btn', 'Assembly states…'); states.id = 'assembly-states'; states.disabled = true; states.hidden = true;
+  states.onclick = e => { e.stopPropagation(); assemblyStateMenu(states, right); };
+  bar.append(mode, states, bGen, depth, bExp, el('span', 'grow'), status);
+  mode.onchange = () => { const assembly = mode.value === 'assembly'; states.disabled = !assembly; states.hidden = !assembly; depth.disabled = assembly; depth.hidden = assembly; document.getElementById('assembly-options').hidden = !assembly; };
   bGen.onclick = generate;
   bExp.onclick = (e) => {
     e.stopPropagation(); if (!V.product) return; const box = el('div');
@@ -397,9 +408,34 @@ function buildRight() {
   const views = el('select', 'btn', '<option value="all">All transitions</option><option value="shortest">Shortest path</option><option value="rejected">Rejected parallel attempts</option>');
   views.id = 'graph-view'; views.onchange = () => { UI.graphView = views.value; renderGraph(); };
   options.append(views); right.append(options);
+  const assemblyOptions = el('div', 'assembly-options'); assemblyOptions.id = 'assembly-options'; assemblyOptions.hidden = true;
+  assemblyOptions.append(el('div', 'status', 'Load the complete model, then choose parts present at the assembly start and goal. Process reversal only: assembly motion feasibility is not checked. Times are nominal estimates.'));
+  const times = el('div', 'bar');
+  for (const [key,label,value] of [['screw_in_time','Screw-in allowance (s)',5],['supply_travel_time','Supply / grip (s)',10],['insert_approach_time','Place approach (s)',3],['insert_feed_time','Place feed (s)',5]]) {
+    const row = el('label', null, esc(label) + ' '), input = el('input'); input.id = key; input.type = 'number'; input.min = '0'; input.step = '.1'; input.value = value; input.style.width = '60px'; row.append(input); times.append(row);
+  }
+  assemblyOptions.append(times); right.append(assemblyOptions);
   const g = el('div'); g.id = 'graph'; right.append(g);
   const steps = el('div', 'steps'); steps.id = 'steps'; right.append(steps);
   const log = el('div', 'steps'); log.id = 'log'; right.append(log);
+}
+
+function assemblyStateMenu(button, host) {
+  if (!V.product) return;
+  const start = new Set(UI.assemblyStart || V.setup.base_parts), end = new Set(UI.assemblyEnd || V.product.parts), bases = new Set(V.setup.base_parts);
+  for (const p of bases) { start.add(p); end.add(p); }
+  const box = el('div'), table = el('table'); table.innerHTML = '<tr><th>Part</th><th>At start</th><th>At goal</th></tr>';
+  const scroll = el('div'); scroll.style.cssText = 'max-height:55vh;overflow:auto'; scroll.append(table);
+  for (const name of V.product.parts) {
+    const tr = el('tr', null, `<td>${esc(name)}${bases.has(name) ? ' (base)' : ''}</td><td></td><td></td>`), a = el('input'), b = el('input');
+    a.type = b.type = 'checkbox'; a.checked = start.has(name); b.checked = end.has(name); a.disabled = b.disabled = bases.has(name);
+    a.onchange = () => { if (a.checked) { start.add(name); end.add(name); b.checked = true; } else start.delete(name); };
+    b.onchange = () => { if (b.checked) end.add(name); else { end.delete(name); start.delete(name); a.checked = false; } };
+    tr.children[1].append(a); tr.children[2].append(b); table.append(tr);
+  }
+  const apply = el('button', 'btn pri', 'Use these states');
+  apply.onclick = () => { UI.assemblyStart = [...start]; UI.assemblyEnd = [...end]; button.textContent = `Assembly states: ${start.size} → ${end.size} parts`; closeMenu(); };
+  box.append(el('div', 'status', 'The goal must include every starting part. Fixed base parts stay present.'), scroll, apply); showMenu(button, host, box);
 }
 
 function renderGraph() {
@@ -420,7 +456,7 @@ function renderGraph() {
   for (const [id, e] of visibleEdges) { const a = pos[e.source], b = pos[e.target], h = hot.has(id) || UI.graphView === 'shortest';
     svg += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${h ? 'var(--accent)' : e.parallel ? '#9b3a9e' : 'var(--border)'}" stroke-width="${h ? 3 : e.parallel ? 2 : 1}"><title>${esc(stepLabel(e))} · ${esc(stepSummary(e))} · ${e.action_time.toFixed(2)} s</title></line>`; }
   for (const [id, [x, y]] of Object.entries(pos)) { const n = node(id), cur = id === V.current, ps = onPath.has(id);
-    svg += `<g data-id="${id}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${cur ? 12 : 9}" fill="${n.is_goal ? 'var(--goal)' : cur ? 'var(--accent)' : ps ? 'var(--accent-soft)' : 'var(--card)'}" stroke="${ps || cur ? 'var(--accent)' : 'var(--muted)'}" stroke-width="1.5"/><title>${n.parts_present.length} parts left · removed: ${esc(n.parts_removed.join(', ') || 'none')}</title></g>`; }
+    svg += `<g data-id="${id}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${cur ? 12 : 9}" fill="${n.is_goal ? 'var(--goal)' : cur ? 'var(--accent)' : ps ? 'var(--accent-soft)' : 'var(--card)'}" stroke="${ps || cur ? 'var(--accent)' : 'var(--muted)'}" stroke-width="1.5"/><title>${n.parts_present.length} parts ${graph().mode === 'assembly' ? 'assembled · still to add' : 'left · removed'}: ${esc(n.parts_removed.join(', ') || 'none')}</title></g>`; }
   const c = pos[V.current]; if (c) svg += `<text x="${c[0]}" y="${c[1] - 17}" text-anchor="middle" fill="var(--accent)" font-weight="700">you are here</text>`; svg += '</svg>';
   g.innerHTML = svg;
   if (UI.graphView === 'shortest') {
@@ -462,7 +498,7 @@ function renderSteps() {
   const box = document.getElementById('steps'); box.innerHTML = '';
   const head = el('div', 'row'); head.append(el('span', 'cap grow', 'Next steps'));
   const bBack = el('button', 'btn', '← Back'), bRe = el('button', 'btn', '↻ Restart'), bRec = el('button', 'btn rec' + (V.recording ? ' live' : ''), 'Rec');
-  bBack.disabled = !V.path.length || stale(); bRe.disabled = !graph() || stale(); bRec.disabled = !graph() || stale() || graph().parallel;
+  bBack.disabled = !V.path.length || stale() || V.job.running; bRe.disabled = !graph() || stale() || V.job.running; bRec.disabled = !graph() || stale() || graph().parallel;
   bBack.onclick = () => { if (!VIEW.busy()) command('/api/back'); };
   bRe.onclick = () => { if (!VIEW.busy()) command('/api/restart'); };
   bRec.onclick = () => command('/api/rec', { on: !V.recording });
@@ -473,6 +509,7 @@ function renderSteps() {
     r.append(el('span', 'num', i < 9 ? i + 1 : '•'), el('span', 'sw'), el('b', null, esc(stepDisplay(e))), el('span', 'muted grow', esc(stepSummary(e))), el('span', 'pill', e.action_time.toFixed(1) + ' s'));
     r.children[1].style.background = partColor(stepTargets(e)[0]);
     r.title = (e.stages || [e]).map((stage, i) => `Stage ${i+1}: ${stepLabel(stage)} (${stage.action_time.toFixed(2)} s)`).join('\n');
+    if (e.assembly_operations?.length) r.title += '\n' + e.assembly_operations.map(p => `${p.process} · ${p.robot || ''} · ${p.action_time.toFixed(2)} s`).join('\n');
     if (e.unlocked_parts?.length) r.title += `\nUnlocks: ${e.unlocked_parts.join(', ')}`;
     r.onclick = () => play(id); r.onmouseenter = () => { UI.hovered = e; }; r.onmouseleave = () => { UI.hovered = null; };
     list.append(r);
@@ -507,7 +544,7 @@ function renderStatus() {
   st.textContent = j.running && j.kind === 'import' ? `detecting contacts… ${j.expanded} of ${j.discovered} part pairs`
     : j.running && j.kind === 'update' ? `updating meshes… ${j.expanded} of ${j.discovered} part pairs`
     : j.running ? `generating… ${j.expanded} states expanded, ${j.discovered} found` : !g ? 'no graph' : stale() ? 'graph is stale'
-    : `${Object.keys(g.nodes).length} states · ${Object.keys(g.edges).length} steps · ${g.parallel ? `${g.n_robots} robots · gap > ${g.min_separation} mm · ` : ''}${DEPTHS[g.extraction_depth] || 'depth unknown'} · up to date`;
+    : `${g.mode === 'assembly' ? 'Assembly by reversal · ' : ''}${Object.keys(g.nodes).length} states · ${Object.keys(g.edges).length} steps · ${g.parallel ? `${g.n_robots} robots · gap > ${g.min_separation} mm · ` : ''}${DEPTHS[g.extraction_depth] || 'depth unknown'} · up to date`;
   st.className = 'pill ' + (j.running || stale() ? 'warn' : g ? 'ok' : '');
 }
 
@@ -528,10 +565,23 @@ function renderLog() {
 }
 
 function render() {
+  const productKey = V.product ? (V.product.folder || V.product.name) + V.product.parts.join('|') + V.setup.base_parts.join('|') : null;
+  if (UI.assemblyProduct !== productKey) { UI.assemblyProduct = productKey; UI.modeInitialized = false; UI.assemblyStart = null; UI.assemblyEnd = null; document.getElementById('assembly-states').textContent = 'Assembly states…'; }
+  if (!UI.modeInitialized && graph()) {
+    UI.modeInitialized = true;
+    if (graph().mode === 'assembly') {
+      UI.assemblyStart = graph().assembly_start_parts; UI.assemblyEnd = graph().assembly_end_parts;
+      document.getElementById('planning-mode').value = 'assembly'; document.getElementById('planning-mode').onchange();
+      for (const [k,v] of Object.entries(graph().assembly_constants)) document.getElementById(k).value = v;
+      document.getElementById('assembly-states').textContent = `Assembly states: ${UI.assemblyStart.length} → ${UI.assemblyEnd.length} parts`;
+    }
+  }
   renderStatus();
   const on = (id, yes) => { const b = document.getElementById(id); if (b) b.disabled = !yes; };
   on('update', V.product); on('undo', V.can_undo); on('redo', V.can_redo); on('save', V.product && V.unsaved); on('rename', V.product); on('part', V.product); on('connections', V.product); on('cell', V.product);
-  const gen = document.querySelector('#right .bar .pri'); if (gen) gen.textContent = graph() ? 'Rebuild graph' : 'Generate graph';
+  const gen = document.querySelector('#right .bar .pri'); if (gen) { gen.textContent = graph() ? 'Rebuild graph' : 'Generate graph'; gen.disabled = V.job.running; }
+  document.getElementById('planning-mode').disabled = V.job.running;
+  document.getElementById('assembly-states').disabled = V.job.running || document.getElementById('planning-mode').value !== 'assembly';
   const b = document.getElementById('badges'); b.innerHTML = '';
   if (V.job.running && V.job.kind === 'update') b.append(el('span', 'pill warn', `updating meshes: ${V.job.expanded} of ${V.job.discovered} part pairs`));
   if (V.job.running && V.job.kind === 'import') {
@@ -541,7 +591,7 @@ function render() {
   if (V.product) {
     V.warnings.forEach(w => b.append(el('span', 'pill warn', esc(w))));
     V.notices.forEach(n => b.append(el('span', 'pill', esc(n))));
-    b.append(el('span', 'pill', esc(V.product.name)), el('span', 'pill', `${V.parts_present.length} parts left`));
+    b.append(el('span', 'pill', esc(V.product.name)), el('span', 'pill', `${V.parts_present.length} parts ${graph()?.mode === 'assembly' ? 'assembled' : 'left'}`));
     b.append(el('span', 'pill', V.cell.default ? 'default cell' : `cell: ${esc(V.cell.name)}`));
     if (!V.setup_stored) b.append(el('span', 'pill warn', 'setup not stored'));
     if (V.screw_warnings.length) b.append(el('span', 'pill warn', `${V.screw_warnings.length} screw connection warning${V.screw_warnings.length === 1 ? '' : 's'}`));
