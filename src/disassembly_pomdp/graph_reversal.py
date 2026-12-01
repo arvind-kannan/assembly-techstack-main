@@ -243,3 +243,47 @@ def assembly_by_reversal(graph, start, goal, robots, constants=AssemblyConstants
         unsupported_inverse_steps=unsupported,
     )
     return result
+
+
+def expand_screw_stages(graph):
+    """Expose certified macro stages without searching additional screw permutations.
+
+    This is a disassembly graph transformation; reversal then naturally reverses
+    the stage chain. Existing product states are shared rather than duplicated.
+    """
+    result = copy.deepcopy(graph)
+    roots = [n for n, d in graph.nodes(data=True) if d.get("depth") == 0]
+    for u, v, key, attrs in list(graph.edges(keys=True, data=True)):
+        if not attrs.get("stages"):
+            continue
+        if len(attrs["stages"]) == 1:
+            continue
+        result.remove_edge(u, v, key)
+        current = u
+        for index, stage in enumerate(attrs["stages"]):
+            stage = copy.deepcopy(stage)
+            operations = stage.get("operations", [stage])
+            targets = {o["target_part"] for o in operations}
+            if len(operations) > graph.graph.get("n_robots", attrs.get("n_robots", 1)):
+                raise ValueError("A screw stage exceeds the available robot count")
+            successor = tuple(sorted(set(current) - targets))
+            if successor not in result:
+                result.add_node(successor, parts_present=list(successor), is_goal=False)
+            stage.update(batch_stage=index + 1, batch_stages=len(attrs["stages"]))
+            if index == len(attrs["stages"]) - 1:
+                for name in ("unlocked_parts", "batch_stop_reason"):
+                    if name in attrs:
+                        stage[name] = copy.deepcopy(attrs[name])
+            # Different macros can share a certified prefix or suffix.
+            if not any(
+                d == stage
+                for d in result.get_edge_data(current, successor, default={}).values()
+            ):
+                result.add_edge(current, successor, **stage)
+            current = successor
+        if current != v:
+            raise ValueError("Screw stages do not reproduce the macro's final state")
+    if roots:
+        for n, depth in nx.single_source_shortest_path_length(result, roots[0]).items():
+            result.nodes[n]["depth"] = depth
+    return result

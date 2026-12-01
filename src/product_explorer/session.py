@@ -63,6 +63,7 @@ from disassembly_pomdp.graph_reversal import (
     AssemblyConstants,
     assembly_by_reversal,
     complete_by_reversal,
+    expand_screw_stages,
 )
 from disassembly_pomdp.parallel_geometry import ParallelGeometrySettings
 from disassembly_pomdp.product_model import ProductModel
@@ -1058,6 +1059,14 @@ class ExplorerSession:
                 progress=progress,
                 extraction_depth=extraction_depth,
             )
+            graph = expand_screw_stages(graph)
+            for state in graph.nodes:
+                if state not in agent.assemblies:
+                    intermediate = copy.deepcopy(assembly)
+                    for name in set(intermediate.parts) - set(state):
+                        intermediate.remove_part(intermediate.parts[name])
+                    agent.assemblies[state] = intermediate
+                    graph.nodes[state].update(agent._node_attrs(intermediate))
             if parallel:
                 graph.graph["min_separation"] = min_separation
             if mode == "assembly":

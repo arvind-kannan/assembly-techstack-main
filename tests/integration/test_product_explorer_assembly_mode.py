@@ -143,15 +143,16 @@ def test_assembly_screw_batch_uses_screwing_in_and_two_robot_stages(tmp_path):
     v = generate(c, assembly_start_parts=start, assembly_end_parts=end, parallel=True)
     assert len(v["next_steps"]) == 1
     e = v["graph"]["edges"][v["next_steps"][0]]
-    assert e["screw_macro"] and e["n_stages"] == 2
-    assert e["stages"][0]["target_part"] == "screw_horizontal_3"
+    assert e["target_part"] == "screw_horizontal_3"
+    assert e["process"] == "screwing_in"
+    assert e["assembly_robot"]
+    v = c.post("/api/step", json={"edge": v["next_steps"][0]}).json()
+    assert len(set(end) - set(v["parts_present"])) == 2
+    e = v["graph"]["edges"][v["next_steps"][0]]
+    assert len(e["operations"]) == 2
     assert all(o["process"] == "screwing_in" for o in e["operations"])
-    assert all(
-        [p["process"] for p in o["assembly_operations"]] == ["screwing_in"]
-        for o in e["operations"]
-    )
-    assert len({o["assembly_robot"] for o in e["stages"][1]["operations"]}) == 2
-    assert e["action_time"] == sum(s["action_time"] for s in e["stages"])
+    assert len({o["assembly_robot"] for o in e["operations"]}) == 2
+    assert e["action_time"] == max(o["action_time"] for o in e["operations"])
     assert set(
         c.post("/api/step", json={"edge": v["next_steps"][0]}).json()["parts_present"]
     ) == set(end)

@@ -26,9 +26,7 @@ def analysis_view(graph, agent, node_ids, edges):
         shortest = {"edges": [], "total_time": None, "error": str(error)}
     rejected = []
     diagnostic = getattr(agent, "rejected_parallel_graph", nx.MultiDiGraph())
-    for source, _, attrs in (
-        [] if graph.graph.get("mode") == "assembly" else diagnostic.edges(data=True)
-    ):
+    for source, _, attrs in diagnostic.edges(data=True):
         state = tuple(diagnostic.nodes[source]["parts_present"])
         rejected.append(
             {"source": node_ids.get(state), "parts_present": list(state), **attrs}
@@ -51,6 +49,9 @@ def analysis_view(graph, agent, node_ids, edges):
         "min_separation": graph.graph.get("min_separation"),
         "shortest": shortest,
         "rejected_attempts": rejected,
+        "rejection_scope": "source_disassembly"
+        if graph.graph.get("mode") == "assembly"
+        else "disassembly",
     }
 
 

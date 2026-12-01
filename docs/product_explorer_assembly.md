@@ -46,4 +46,8 @@ uv run python cases/test_4/run_ui.py
 
 Select **Assembly by reversal**, leave the bracket and mounting foot in the start, and include both arms in the goal. The graph provides sequential assembly routes inherited from the source graph; no new parallel assembly feasibility is claimed.
 
-For a screw example, run `cases/test_3/run_ui.py`. Leave the bracket and the three vertical screws in the start, select all parts at the goal, and enable two-robot parallel analysis. The three horizontal screws become a screw-in batch with two reversed timed stages. Use a cell whose robots support H5 and screwing in; the example launcher already selects one.
+For a screw example, run `cases/test_3/run_ui.py`. Leave the bracket and the three vertical screws in the start, select all parts at the goal, and enable two-robot parallel analysis. The three horizontal screws appear as two state transitions: one screw, then two screws simultaneously (the reverse of the certified removal stages). Use a cell whose robots support H5 and screwing in; the example launcher already selects one.
+
+The explorer expands collapsed screw batches into one edge per certified stage in both modes. Each edge operates on at most the configured number of robots; intermediate product states are visible and selectable. This does not search additional screw permutations. Edge durations are stage durations; the total path time is unchanged.
+
+In assembly mode, **Rejected parallel attempts** shows failures recorded during source disassembly generation, explicitly labelled as such. They are rejected removal combinations, not failed assembly tests or valid assembly edges. Attempts screened out before `try_parallel_actions` is called are not part of this log.

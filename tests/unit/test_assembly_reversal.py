@@ -230,3 +230,53 @@ def test_assembly_analysis_export_keeps_source_rejections_separate_and_labels_as
     assert "Remove part" not in texts
     assert "assembly motion not checked" in figure.axes[0].get_title()
     plt.close(figure)
+
+
+def test_assembly_diagnostics_keep_source_disassembly_rejections():
+    from types import SimpleNamespace
+
+    from product_explorer.graph_analysis import analysis_view
+
+    g = graph()
+    g.graph["mode"] = "assembly"
+    diagnostic = nx.MultiDiGraph()
+    state = ("base", "part")
+    diagnostic.add_node(state, parts_present=list(state))
+    diagnostic.add_edge(
+        state, "failed", target_parts=["part"], reason="moving_parts_collision"
+    )
+    view = analysis_view(
+        g,
+        SimpleNamespace(rejected_parallel_graph=diagnostic),
+        {state: "s1"},
+        {"e1": next(iter(g.edges(keys=True)))},
+    )
+    assert view["rejection_scope"] == "source_disassembly"
+    assert view["rejected_attempts"][0]["reason"] == "moving_parts_collision"
+    assert view["rejected_attempts"][0]["source"] == "s1"
+
+
+def test_stage_expansion_preserves_cost_and_robot_limit_without_new_branches():
+    from disassembly_pomdp.graph_reversal import expand_screw_stages
+
+    g = nx.MultiDiGraph(n_robots=2)
+    start, end = ("A", "B", "C", "base"), ("base",)
+    g.add_node(start, depth=0)
+    g.add_node(end, depth=1, is_goal=True)
+    first = {"operations": [action("A"), action("B")], "action_time": 25}
+    last = action("C")
+    g.add_edge(start, end, stages=[first, last], action_time=50)
+    expanded = expand_screw_stages(g)
+    assert len(expanded) == 3 and expanded.number_of_edges() == 2
+    assert expanded.nodes[("C", "base")]["depth"] == 1
+    assert expanded.nodes[end]["depth"] == 2
+    assert expanded.nodes[end]["is_goal"]
+    assert sum(d["action_time"] for *_, d in expanded.edges(data=True)) == 50
+    assert g.number_of_edges() == 1
+    g.graph["n_robots"] = 1
+    with pytest.raises(ValueError, match="robot count"):
+        expand_screw_stages(g)
+    g.graph["n_robots"] = 2
+    g.edges[start, end, 0]["stages"] = [last, last]
+    with pytest.raises(ValueError, match="final state"):
+        expand_screw_stages(g)

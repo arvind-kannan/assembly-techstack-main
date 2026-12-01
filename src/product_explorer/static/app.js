@@ -480,7 +480,7 @@ function renderGraph() {
 function renderRejectedGraph(container) {
   const attempts = graph().rejected_attempts || [];
   container.innerHTML = '';
-  container.append(el('p', 'status', `${attempts.length} failed attempts. Red dashed arrows are rejections, not valid transitions.`));
+  container.append(el('p', 'status', `${attempts.length} failed attempts${graph().rejection_scope === 'source_disassembly' ? ' during source disassembly generation; these are not assembly collision tests' : ''}. Red dashed arrows are rejections, not valid transitions.`));
   if (stale()) container.append(el('p', 'pill warn', 'Graph is stale: rebuild to refresh rejections.'));
   attempts.forEach(attempt => {
     const row = el('div', 'rejected-row');

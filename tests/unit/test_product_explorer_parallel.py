@@ -42,16 +42,22 @@ def test_parallel_controls_macro_shortest_and_stepping(explorer):
     graph = view["graph"]
     assert graph["parallel"] and graph["n_robots"] == 2
     assert graph["min_separation"] == agent.parallel_geometry.min_separation == 75
-    assert len(graph["nodes"]) == 2 and len(graph["edges"]) == 1
+    assert len(graph["nodes"]) == 3 and len(graph["edges"]) == 2
     assert graph["shortest"]["total_time"] == 32
     edge_id = view["next_steps"][0]
     edge = graph["edges"][edge_id]
-    assert edge["screw_macro"] and len(edge["stages"]) == 2
-    assert set(edge["target_parts"]) == {"A", "B", "C", "D"}
+    assert len(edge["operations"]) == 2
+    assert not edge.get("stages")
     updated = client.post("/api/step", json={"edge": edge_id})
     assert updated.status_code == 200
-    assert updated.json()["parts_present"] == ["Base"]
+    assert len(updated.json()["parts_present"]) == 3
+    next_edge = updated.json()["next_steps"][0]
+    assert client.post("/api/step", json={"edge": next_edge}).json()[
+        "parts_present"
+    ] == ["Base"]
     assert set(session._removal_order()) == {"A", "B", "C", "D"}
+    assert client.post("/api/back").status_code == 200
+    assert len(session.parts_present()) == 3
     assert client.post("/api/back").status_code == 200
     assert len(session.parts_present()) == 5
 
