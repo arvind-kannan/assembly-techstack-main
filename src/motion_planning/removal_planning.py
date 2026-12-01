@@ -81,7 +81,47 @@ def plan_unscrewing(
     )
 
     planned, result = Planner.plan_screwing(assembly, connection, cost)
+    _orient_screw_path(assembly, connection.part_name1, planned)
     return removal_plan_of(planned, result, connection.part_name1, assembly)
+
+
+def _orient_screw_path(assembly: Assembly, screw_name: str, planned: Any) -> None:
+    """Resolve PCA's axis sign from geometric free directions, reflecting the straight screw path.
+
+    The legacy screw planner chooses a PCA axis with nonnegative world Z. A
+    horizontal screw axis has an arbitrary sign under that rule. Its geometric
+    contacts distinguish the exposed head side from the blocked side. Reflect
+    only an opposing straight path; preserve its radial centreline and timing.
+    """
+    data = getattr(planned, "data", None)
+    if not isinstance(data, dict):
+        return
+    part = assembly.get_part_by_name(screw_name)
+    if part is None:
+        return
+    direction, _ = _unit(data.get("direction"))
+    dof = np.asarray(assembly.get_part_dof(part), dtype=float)
+    if direction is None or dof.ndim != 2 or dof.shape[1] != 3 or not len(dof):
+        return
+    free = dof.mean(axis=0)
+    if not np.all(np.isfinite(free)) or float(free @ direction) >= -1e-6:
+        return
+    vertices = np.asarray(part.mesh.vertices, dtype=float)
+    path = np.asarray(data.get("path"), dtype=float)
+    if vertices.ndim != 2 or vertices.shape[1] != 3 or not len(vertices):
+        return
+    if path.ndim != 2 or path.shape[1] != 3 or len(path) != 3:
+        return
+    if not np.all(np.isfinite(vertices)) or not np.all(np.isfinite(path)):
+        return
+    # This adapter only changes the legacy planner's collinear three-point path.
+    deltas = path - path[0]
+    if not np.allclose(deltas, np.outer(deltas @ direction, direction), atol=1e-6):
+        return
+    projections = vertices @ direction
+    centre = (projections.min() + projections.max()) / 2
+    data["path"] = path + np.outer(2 * (centre - path @ direction), direction)
+    data["direction"] = -direction
 
 
 def plan_removal(assembly: Assembly, part_name: str, cost: float = 0.0) -> RemovalPlan:

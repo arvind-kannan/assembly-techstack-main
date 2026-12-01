@@ -1,0 +1,186 @@
+{
+  "units": "mm",
+  "bracket_width": 180.0,
+  "leg_length": 140.0,
+  "plate_thickness": 4.0,
+  "inner_bend_radius": 6.0,
+  "bore_diameter": 8.5,
+  "countersink_diameter": 16.5,
+  "countersink_angle_degrees": 90,
+  "screw_nominal_diameter": 8,
+  "smooth_shaft_diameter": 8.0,
+  "screw_length": 25.0,
+  "head_diameter": 16.0,
+  "hex_socket_across_flats": 5.0,
+  "head_type": "H5",
+  "mesh_linear_deflection_mm": 0.08,
+  "mesh_bounds_tolerance_mm": 0.01,
+  "seat_axial_relief": 0.05,
+  "sites": {
+    "screw_horizontal_1": {
+      "face": "horizontal",
+      "hole_centre_mm": [
+        -60.0,
+        105.0,
+        0
+      ],
+      "removal_axis": [
+        0,
+        0,
+        1
+      ]
+    },
+    "screw_horizontal_2": {
+      "face": "horizontal",
+      "hole_centre_mm": [
+        60.0,
+        105.0,
+        0
+      ],
+      "removal_axis": [
+        0,
+        0,
+        1
+      ]
+    },
+    "screw_horizontal_3": {
+      "face": "horizontal",
+      "hole_centre_mm": [
+        0.0,
+        55.0,
+        0
+      ],
+      "removal_axis": [
+        0,
+        0,
+        1
+      ]
+    },
+    "screw_vertical_1": {
+      "face": "vertical",
+      "hole_centre_mm": [
+        -60.0,
+        0,
+        105.0
+      ],
+      "removal_axis": [
+        0,
+        1,
+        0
+      ]
+    },
+    "screw_vertical_2": {
+      "face": "vertical",
+      "hole_centre_mm": [
+        60.0,
+        0,
+        105.0
+      ],
+      "removal_axis": [
+        0,
+        1,
+        0
+      ]
+    },
+    "screw_vertical_3": {
+      "face": "vertical",
+      "hole_centre_mm": [
+        0.0,
+        0,
+        55.0
+      ],
+      "removal_axis": [
+        0,
+        1,
+        0
+      ]
+    }
+  },
+  "step_readback": {
+    "bracket": {
+      "solid_count": 1,
+      "bounds_mm": [
+        -90.0,
+        0.0,
+        0.0,
+        90.0,
+        140.0,
+        140.0
+      ],
+      "volume_mm3": 193202.01276469018
+    },
+    "screw_horizontal_1": {
+      "solid_count": 1,
+      "bounds_mm": [
+        -68.0,
+        97.0,
+        -21.2,
+        -52.0,
+        113.0,
+        3.800000000001793
+      ],
+      "volume_mm3": 1473.912052306101
+    },
+    "screw_horizontal_2": {
+      "solid_count": 1,
+      "bounds_mm": [
+        52.0,
+        97.0,
+        -21.2,
+        68.0,
+        113.0,
+        3.800000000001793
+      ],
+      "volume_mm3": 1473.9120523060658
+    },
+    "screw_horizontal_3": {
+      "solid_count": 1,
+      "bounds_mm": [
+        -8.0,
+        47.0,
+        -21.2,
+        8.0,
+        63.0,
+        3.800000000001793
+      ],
+      "volume_mm3": 1473.9120523060658
+    },
+    "screw_vertical_1": {
+      "solid_count": 1,
+      "bounds_mm": [
+        -68.0,
+        -21.2,
+        97.0,
+        -52.0,
+        3.800000000001794,
+        113.0
+      ],
+      "volume_mm3": 1473.912052306101
+    },
+    "screw_vertical_2": {
+      "solid_count": 1,
+      "bounds_mm": [
+        52.0,
+        -21.2,
+        97.0,
+        68.0,
+        3.800000000001794,
+        113.0
+      ],
+      "volume_mm3": 1473.9120523060658
+    },
+    "screw_vertical_3": {
+      "solid_count": 1,
+      "bounds_mm": [
+        -8.0,
+        -21.2,
+        47.0,
+        8.0,
+        3.800000000001794,
+        63.0
+      ],
+      "volume_mm3": 1473.9120523060658
+    }
+  },
+  "contact_model": "Analytic conical seats, 32 inward unit normals per screw; distances are normal seat gaps. Threads are represented by explicit Screw_Connection semantics."
+}

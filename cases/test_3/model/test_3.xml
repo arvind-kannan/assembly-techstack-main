@@ -1,0 +1,21 @@
+<assembly name="test_3">
+	<part name="bracket" mesh_path="test_3/bracket.obj" density="8000.0" material="Generic" />
+	<part name="screw_horizontal_1" mesh_path="test_3/screw_horizontal_1.obj" density="8000.0" material="Generic" />
+	<part name="screw_horizontal_2" mesh_path="test_3/screw_horizontal_2.obj" density="8000.0" material="Generic" />
+	<part name="screw_horizontal_3" mesh_path="test_3/screw_horizontal_3.obj" density="8000.0" material="Generic" />
+	<part name="screw_vertical_1" mesh_path="test_3/screw_vertical_1.obj" density="8000.0" material="Generic" />
+	<part name="screw_vertical_2" mesh_path="test_3/screw_vertical_2.obj" density="8000.0" material="Generic" />
+	<part name="screw_vertical_3" mesh_path="test_3/screw_vertical_3.obj" density="8000.0" material="Generic" />
+	<connection type="geometric" part_name1="screw_horizontal_1" part_name2="bracket" points_filename="test_3_data/screw_horizontal_1_bracket_points.npy" normals_filename="test_3_data/screw_horizontal_1_bracket_normals.npy" distances_filename="test_3_data/screw_horizontal_1_bracket_distances.npy" />
+	<connection type="screw" part_name1="screw_horizontal_1" part_name2="bracket" screw_head="H5" />
+	<connection type="geometric" part_name1="screw_horizontal_2" part_name2="bracket" points_filename="test_3_data/screw_horizontal_2_bracket_points.npy" normals_filename="test_3_data/screw_horizontal_2_bracket_normals.npy" distances_filename="test_3_data/screw_horizontal_2_bracket_distances.npy" />
+	<connection type="screw" part_name1="screw_horizontal_2" part_name2="bracket" screw_head="H5" />
+	<connection type="geometric" part_name1="screw_horizontal_3" part_name2="bracket" points_filename="test_3_data/screw_horizontal_3_bracket_points.npy" normals_filename="test_3_data/screw_horizontal_3_bracket_normals.npy" distances_filename="test_3_data/screw_horizontal_3_bracket_distances.npy" />
+	<connection type="screw" part_name1="screw_horizontal_3" part_name2="bracket" screw_head="H5" />
+	<connection type="geometric" part_name1="screw_vertical_1" part_name2="bracket" points_filename="test_3_data/screw_vertical_1_bracket_points.npy" normals_filename="test_3_data/screw_vertical_1_bracket_normals.npy" distances_filename="test_3_data/screw_vertical_1_bracket_distances.npy" />
+	<connection type="screw" part_name1="screw_vertical_1" part_name2="bracket" screw_head="H5" />
+	<connection type="geometric" part_name1="screw_vertical_2" part_name2="bracket" points_filename="test_3_data/screw_vertical_2_bracket_points.npy" normals_filename="test_3_data/screw_vertical_2_bracket_normals.npy" distances_filename="test_3_data/screw_vertical_2_bracket_distances.npy" />
+	<connection type="screw" part_name1="screw_vertical_2" part_name2="bracket" screw_head="H5" />
+	<connection type="geometric" part_name1="screw_vertical_3" part_name2="bracket" points_filename="test_3_data/screw_vertical_3_bracket_points.npy" normals_filename="test_3_data/screw_vertical_3_bracket_normals.npy" distances_filename="test_3_data/screw_vertical_3_bracket_distances.npy" />
+	<connection type="screw" part_name1="screw_vertical_3" part_name2="bracket" screw_head="H5" />
+</assembly>

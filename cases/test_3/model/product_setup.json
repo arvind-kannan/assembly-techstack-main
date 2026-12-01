@@ -1,0 +1,13 @@
+{
+  "base_parts": [
+    "bracket"
+  ],
+  "target_parts": [
+    "screw_horizontal_1",
+    "screw_horizontal_2",
+    "screw_horizontal_3",
+    "screw_vertical_1",
+    "screw_vertical_2",
+    "screw_vertical_3"
+  ]
+}
