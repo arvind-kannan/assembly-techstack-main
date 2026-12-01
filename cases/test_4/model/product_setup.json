@@ -1,0 +1,10 @@
+{
+  "base_parts": [
+    "bracket",
+    "mounting_foot"
+  ],
+  "target_parts": [
+    "arm_up",
+    "arm_out"
+  ]
+}

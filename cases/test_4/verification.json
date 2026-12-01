@@ -1,0 +1,98 @@
+{
+  "settings": {
+    "min_separation": 50.0,
+    "ray_clearance": 1.0,
+    "step_size": 2.0,
+    "stationary_penetration": 2.5,
+    "max_samples": 10000
+  },
+  "initial_surface_gap_mm": 77.78174593052023,
+  "centre_ray_gap_mm": 83.43434343434343,
+  "operations": [
+    {
+      "process": "gripping_and_removing",
+      "capability": "GrippingAndRemovingCapability",
+      "cap_idx": 0,
+      "raw_action": [
+        0,
+        0,
+        2
+      ],
+      "tool": "default_gripper",
+      "target_part": "arm_up",
+      "action_time": 32.739000000000004,
+      "label": "GrippingAndRemovingCapability:arm_up [default_gripper]",
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "process": "gripping_and_removing",
+      "capability": "GrippingAndRemovingCapability",
+      "cap_idx": 0,
+      "raw_action": [
+        0,
+        0,
+        3
+      ],
+      "tool": "default_gripper",
+      "target_part": "arm_out",
+      "action_time": 24.0,
+      "label": "GrippingAndRemovingCapability:arm_out [default_gripper]",
+      "direction": [
+        0.0,
+        1.0,
+        0.0
+      ]
+    }
+  ],
+  "independent_removals": {
+    "arm_up": {
+      "accepted": true,
+      "diagnostics": {
+        "reason": null,
+        "samples": 413,
+        "path_model": "straight_clearance_pull",
+        "min_separation": 50.0,
+        "ray_clearance": 1.0,
+        "step_size": 2.0,
+        "stationary_penetration": 2.5
+      }
+    },
+    "arm_out": {
+      "accepted": true,
+      "diagnostics": {
+        "reason": null,
+        "samples": 416,
+        "path_model": "straight_clearance_pull",
+        "min_separation": 50.0,
+        "ray_clearance": 1.0,
+        "step_size": 2.0,
+        "stationary_penetration": 2.5
+      }
+    }
+  },
+  "parallel_accepted": false,
+  "parallel_diagnostics": {
+    "reason": "moving_parts_collision",
+    "parts": [
+      "arm_up",
+      "arm_out"
+    ],
+    "time": 4.396049469964665
+  },
+  "collision_translations_mm": {
+    "arm_up": [
+      0.0,
+      0.0,
+      55.20234342675556
+    ],
+    "arm_out": [
+      0.0,
+      75.95067847453298,
+      0.0
+    ]
+  }
+}

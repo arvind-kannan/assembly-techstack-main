@@ -1,0 +1,70 @@
+{
+  "units": "mm",
+  "bracket_width": 180,
+  "leg_length": 140,
+  "plate_thickness": 4,
+  "mounting_foot_size": [
+    30,
+    30,
+    6
+  ],
+  "inside_bend_radius": 6,
+  "guide_openings": [
+    20.5,
+    20.5
+  ],
+  "post_cross_section": [
+    20,
+    20
+  ],
+  "collar_seat_gap": 0.05,
+  "expected_axes": {
+    "arm_up": [
+      0,
+      0,
+      1
+    ],
+    "arm_out": [
+      0,
+      1,
+      0
+    ]
+  },
+  "step_bounds_mm": {
+    "bracket": [
+      -90.0,
+      0.0,
+      0.0,
+      90.0,
+      140.0,
+      140.0
+    ],
+    "mounting_foot": [
+      -90.0,
+      0.0,
+      -6.0,
+      -60.0,
+      30.0,
+      0.0
+    ],
+    "arm_up": [
+      -72.0,
+      80.0,
+      -15.0,
+      40.0,
+      120.0,
+      25.0
+    ],
+    "arm_out": [
+      -40.0,
+      -15.0,
+      80.0,
+      72.0,
+      35.0,
+      120.0
+    ]
+  },
+  "mesh_deflection_mm": 0.08,
+  "contact_model": "Analytic square guide walls and collar seats; no screw connections.",
+  "intent": "Default 50 mm proximity screen and 1 mm centre-ray screen pass; synchronized moving meshes collide."
+}
