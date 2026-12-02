@@ -29,9 +29,19 @@ def analysis_view(graph, agent, node_ids, edges):
     for source, _, attrs in diagnostic.edges(data=True):
         state = tuple(diagnostic.nodes[source]["parts_present"])
         rejected.append(
-            {"source": node_ids.get(state), "parts_present": list(state), **attrs}
+            {
+                "source": node_ids.get(state),
+                "parts_present": list(state),
+                "scope": "source_disassembly",
+                **attrs,
+            }
+        )
+    for attempt in graph.graph.get("hardware_rejections", []):
+        rejected.append(
+            {**attempt, "source": node_ids.get(tuple(attempt["parts_present"]))}
         )
     return {
+        "hardware_validation": graph.graph.get("hardware_validation"),
         **{
             k: graph.graph.get(k)
             for k in (
@@ -68,8 +78,17 @@ def export_analysis(graph, agent, out_dir):
         save_graph(graph, out / f"graph.{extension}")
     rejected = getattr(agent, "rejected_parallel_graph", nx.MultiDiGraph())
     if graph.graph.get("mode") == "assembly":
+        hardware = nx.MultiDiGraph()
+        for index, attempt in enumerate(graph.graph.get("hardware_rejections", [])):
+            source = tuple(attempt["parts_present"])
+            hardware.add_node(source, parts_present=list(source))
+            hardware.add_node(
+                ("rejected_hardware", index), parts_present=attempt["result_parts"]
+            )
+            hardware.add_edge(source, ("rejected_hardware", index), **attempt)
+        save_graph(hardware, out / "assembly_tool_wrist_rejections.json")
         save_graph(rejected, out / "source_disassembly_rejected_parallel_graph.json")
-        rejected = nx.MultiDiGraph()
+        rejected = hardware
     for extension in ("json", "pkl"):
         save_graph(rejected, out / f"rejected_parallel_graph.{extension}")
     figure = (plot_parallel_graph if graph.graph.get("parallel") else plot_graph)(

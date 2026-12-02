@@ -164,7 +164,7 @@ async function generate() {
     collapse_parallel_screws: document.getElementById('collapse-parallel').checked,
     min_separation: Number(document.getElementById('min-separation').value),
     ...(document.getElementById('planning-mode').value === 'assembly' ? {
-      mode: 'assembly', assembly_start_parts: UI.assemblyStart || V.setup.base_parts,
+      mode: 'assembly', check_tool_wrist: document.getElementById('hardware-check').checked, assembly_start_parts: UI.assemblyStart || V.setup.base_parts,
       assembly_end_parts: UI.assemblyEnd || V.product.parts,
       assembly_timing: Object.fromEntries(['screw_in_time','supply_travel_time','insert_approach_time','insert_feed_time'].map(k => [k, Number(document.getElementById(k).value)]))
     } : {})
@@ -409,12 +409,14 @@ function buildRight() {
   views.id = 'graph-view'; views.onchange = () => { UI.graphView = views.value; renderGraph(); };
   options.append(views); right.append(options);
   const assemblyOptions = el('div', 'assembly-options'); assemblyOptions.id = 'assembly-options'; assemblyOptions.hidden = true;
-  assemblyOptions.append(el('div', 'status', 'Load the complete model, then choose parts present at the assembly start and goal. Process reversal only: assembly motion feasibility is not checked. Times are nominal estimates.'));
+  assemblyOptions.append(el('div', 'status', 'Load the complete model, then choose parts present at the assembly start and goal. Process reversal with optional nominal tool/wrist screening of the shortest sequence. Full assembly motion feasibility is not checked. Times are nominal estimates.'));
   const times = el('div', 'bar');
   for (const [key,label,value] of [['screw_in_time','Screw-in allowance (s)',5],['supply_travel_time','Supply / grip (s)',10],['insert_approach_time','Place approach (s)',3],['insert_feed_time','Place feed (s)',5]]) {
     const row = el('label', null, esc(label) + ' '), input = el('input'); input.id = key; input.type = 'number'; input.min = '0'; input.step = '.1'; input.value = value; input.style.width = '60px'; row.append(input); times.append(row);
   }
-  assemblyOptions.append(times); right.append(assemblyOptions);
+  assemblyOptions.append(times);
+  const hardware = el('label'); hardware.innerHTML = '<input id="hardware-check" type="checkbox" checked> Check shortest path: tool + wrist meshes (nominal straight motion)'; assemblyOptions.append(hardware);
+  right.append(assemblyOptions);
   const g = el('div'); g.id = 'graph'; right.append(g);
   const steps = el('div', 'steps'); steps.id = 'steps'; right.append(steps);
   const log = el('div', 'steps'); log.id = 'log'; right.append(log);
@@ -480,7 +482,7 @@ function renderGraph() {
 function renderRejectedGraph(container) {
   const attempts = graph().rejected_attempts || [];
   container.innerHTML = '';
-  container.append(el('p', 'status', `${attempts.length} failed attempts${graph().rejection_scope === 'source_disassembly' ? ' during source disassembly generation; these are not assembly collision tests' : ''}. Red dashed arrows are rejections, not valid transitions.`));
+  container.append(el('p', 'status', `${attempts.length} failed attempts. Each attempt identifies its source: disassembly generation or assembly tool/wrist screening. Red dashed arrows are not valid transitions.`));
   if (stale()) container.append(el('p', 'pill warn', 'Graph is stale: rebuild to refresh rejections.'));
   attempts.forEach(attempt => {
     const row = el('div', 'rejected-row');
@@ -488,7 +490,7 @@ function renderRejectedGraph(container) {
     state.title = attempt.parts_present.join(', '); state.disabled = !attempt.source || stale();
     state.onclick = () => command('/api/jump', {node: attempt.source});
     const arrow = el('span', 'rejected-arrow', '⇢');
-    const detail = el('div'); detail.textContent = `${attempt.target_parts.join(' + ')} — ${attempt.reason}`;
+    const detail = el('div'); detail.textContent = `${attempt.scope === 'assembly_tool_wrist' ? 'Assembly tool/wrist' : 'Source disassembly'}: ${attempt.target_parts.join(' + ')} — ${attempt.reason}`;
     detail.title = JSON.stringify(attempt.details || {}, null, 2);
     row.append(state, arrow, detail); container.append(row);
   });
@@ -545,7 +547,9 @@ function renderStatus() {
     : j.running && j.kind === 'update' ? `updating meshes… ${j.expanded} of ${j.discovered} part pairs`
     : j.running ? `generating… ${j.expanded} states expanded, ${j.discovered} found` : !g ? 'no graph' : stale() ? 'graph is stale'
     : `${g.mode === 'assembly' ? 'Assembly by reversal · ' : ''}${Object.keys(g.nodes).length} states · ${Object.keys(g.edges).length} steps · ${g.parallel ? `${g.n_robots} robots · gap > ${g.min_separation} mm · ` : ''}${DEPTHS[g.extraction_depth] || 'depth unknown'} · up to date`;
-  st.className = 'pill ' + (j.running || stale() ? 'warn' : g ? 'ok' : '');
+  const hardware = g?.hardware_validation;
+  if (hardware && !j.running) st.textContent += ` · tool/wrist: ${hardware.status} (${hardware.edges_tested} checks, ${hardware.rejected_edges} rejected)` + (hardware.error ? ` · ${hardware.error}` : '');
+  st.className = 'pill ' + (j.running || stale() || (hardware && hardware.status !== 'passed') ? 'warn' : g ? 'ok' : '');
 }
 
 // The report of the last mesh update (#244) and the status log of edits, warnings and job results.
@@ -570,6 +574,7 @@ function render() {
   if (!UI.modeInitialized && graph()) {
     UI.modeInitialized = true;
     if (graph().mode === 'assembly') {
+      document.getElementById('hardware-check').checked = Boolean(graph().hardware_validation);
       UI.assemblyStart = graph().assembly_start_parts; UI.assemblyEnd = graph().assembly_end_parts;
       document.getElementById('planning-mode').value = 'assembly'; document.getElementById('planning-mode').onchange();
       for (const [k,v] of Object.entries(graph().assembly_constants)) document.getElementById(k).value = v;

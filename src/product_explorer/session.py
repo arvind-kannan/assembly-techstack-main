@@ -65,10 +65,12 @@ from disassembly_pomdp.graph_reversal import (
     complete_by_reversal,
     expand_screw_stages,
 )
+from disassembly_pomdp.lazy_hardware_validation import validate_shortest_assembly
 from disassembly_pomdp.parallel_geometry import ParallelGeometrySettings
 from disassembly_pomdp.product_model import ProductModel
 from disassembly_pomdp.rendering import _PALETTE, HIGHLIGHT_COLOR
 from disassembly_pomdp.screwing_capability import ScrewingCapability
+from motion_planning.tool_wrist_screen import LinearHardwareScreen
 from mrtamp.cell_file import load_cell_file
 from mrtamp.screw_groups import groups_naming_unknown_parts, parts_without_position
 from product_explorer.assembly_mode import disassembly_seed
@@ -951,6 +953,7 @@ class ExplorerSession:
         assembly_start_parts: list[str] | None = None,
         assembly_end_parts: list[str] | None = None,
         assembly_timing: dict | None = None,
+        check_tool_wrist: bool = False,
     ) -> threading.Thread:
         """Start Rebuild (Generate graph) in a background thread; progress goes to `self.job`.
         `extraction_depth`: down to the disassembled states (default) or a full teardown."""
@@ -1008,6 +1011,7 @@ class ExplorerSession:
                 assembly_start_parts,
                 assembly_end_parts,
                 constants,
+                check_tool_wrist,
             ),
             daemon=True,
         )
@@ -1030,6 +1034,7 @@ class ExplorerSession:
         assembly_start_parts: list[str] | None = None,
         assembly_end_parts: list[str] | None = None,
         assembly_constants: AssemblyConstants = AssemblyConstants(),
+        check_tool_wrist: bool = False,
     ) -> None:
         job = self.job
         try:
@@ -1077,6 +1082,16 @@ class ExplorerSession:
                     (Cell() if cell is None else cell.cell).robots,
                     assembly_constants,
                 )
+            if mode == "assembly" and check_tool_wrist:
+                checker = None
+
+                def check_hardware(source, target, attrs):
+                    nonlocal checker
+                    if checker is None:
+                        checker = LinearHardwareScreen(assembly)
+                    return checker(source, target, attrs)
+
+                graph = validate_shortest_assembly(graph, check_hardware)
             with self.lock:
                 if product_id != self._product_id:
                     return  # another product was loaded meanwhile
@@ -1132,6 +1147,11 @@ class ExplorerSession:
             return []
         state = g.nodes[self.current]
         steps = [e for e, (u, _v, _k) in g.edges.items() if u == state]
+        if g.graph.graph.get("hardware_validation"):
+            steps = [
+                e for e in steps if g.graph.edges[g.edges[e]].get("hardware_selected")
+            ]
+
         return sorted(steps, key=lambda e: g.graph.edges[g.edges[e]]["action_time"])
 
     def step(self, edge: str) -> None:
@@ -1747,6 +1767,9 @@ def _edge_view(g: _Graph, e: str) -> dict:
                 "assembly_robot",
                 "assembly_feasibility",
                 "timing_basis",
+                "hardware_check",
+                "hardware_selected",
+                "hardware_diagnostics",
                 "source_action_time",
                 "tool",
                 "target_part",

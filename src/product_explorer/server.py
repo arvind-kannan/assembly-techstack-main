@@ -128,6 +128,7 @@ class Generate(BaseModel):
     assembly_start_parts: list[str] | None = None
     assembly_end_parts: list[str] | None = None
     assembly_timing: dict[str, float] | None = None
+    check_tool_wrist: bool = False
     extraction_depth: str = DISASSEMBLED_STATES
     parallel: bool = False
     n_robots: int = Field(default=2, ge=1, strict=True)
@@ -276,6 +277,7 @@ def create_app(
                     "assembly_start_parts": options.assembly_start_parts,
                     "assembly_end_parts": options.assembly_end_parts,
                     "assembly_timing": options.assembly_timing,
+                    "check_tool_wrist": options.check_tool_wrist,
                 }
                 if options.mode != "disassembly"
                 else {}

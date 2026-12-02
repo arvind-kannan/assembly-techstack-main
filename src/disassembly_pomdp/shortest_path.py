@@ -17,6 +17,12 @@ def shortest_path_graph(
     edge key is retained. Invalid costs are rejected rather than defaulting to
     unit weights. An explicit goal may be supplied; otherwise is_goal is used.
     """
+    validation = graph.graph.get("hardware_validation", {})
+    if validation.get("status") in ("unavailable", "no_path"):
+        raise nx.NetworkXNoPath(
+            "No tool/wrist-screened assembly sequence: "
+            + validation.get("error", validation["status"])
+        )
     if root is None:
         roots = [n for n, d in graph.nodes(data=True) if d.get("depth") == 0]
         if len(roots) != 1:

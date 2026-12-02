@@ -156,3 +156,61 @@ def test_assembly_screw_batch_uses_screwing_in_and_two_robot_stages(tmp_path):
     assert set(
         c.post("/api/step", json={"edge": v["next_steps"][0]}).json()["parts_present"]
     ) == set(end)
+
+
+@pytest.mark.geom
+@pytest.mark.parametrize("outcome", ["retry", "no_path", "unavailable"])
+def test_lazy_hardware_validation_api_and_rejections(
+    assembly_client, monkeypatch, tmp_path, outcome
+):
+    from motion_planning.tool_wrist_screen import GeometryUnavailable
+
+    calls = []
+
+    class Screen:
+        def __init__(self, assembly):
+            pass
+
+        def __call__(self, source, target, attrs):
+            calls.append((source, target))
+            if outcome == "unavailable":
+                raise GeometryUnavailable("test missing wrist mesh")
+            if outcome == "no_path" or len(calls) == 1:
+                return False, {
+                    "reason": "tool_wrist_part_collision",
+                    "body": "wrist:link6",
+                    "obstacle": "bracket",
+                }
+            return True, {"reason": None}
+
+    monkeypatch.setattr("product_explorer.session.LinearHardwareScreen", Screen)
+    c = assembly_client
+    v = generate(c, parallel=True, check_tool_wrist=True)
+    report = v["graph"]["hardware_validation"]
+    assert report["status"] == ("passed" if outcome == "retry" else outcome)
+    if outcome == "unavailable":
+        assert not calls[1:]
+        assert not v["graph"]["shortest"]["edges"]
+        assert not v["next_steps"]
+    else:
+        attempts = [
+            a
+            for a in v["graph"]["rejected_attempts"]
+            if a["scope"] == "assembly_tool_wrist"
+        ]
+        assert attempts and attempts[0]["details"]["body"] == "wrist:link6"
+        out = tmp_path / "analysis"
+        response = c.post("/api/export-analysis", json={"out_dir": str(out)})
+        assert response.status_code == 200, response.text
+        assert (out / "assembly_tool_wrist_rejections.json").is_file()
+        assert (out / "shortest_path.json").exists() == (outcome == "retry")
+    if outcome == "retry":
+        assert len(calls) == 3
+        assert report["paths_tested"] == 2
+        for _ in range(2):
+            edge_id = v["next_steps"][0]
+            assert v["graph"]["edges"][edge_id]["hardware_check"] == "passed"
+            v = c.post("/api/step", json={"edge": edge_id}).json()
+        assert set(v["parts_present"]) == set(v["product"]["parts"])
+    else:
+        assert not v["next_steps"]
