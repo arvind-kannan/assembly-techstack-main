@@ -1,0 +1,17 @@
+<assembly name="test_5">
+	<part name="0" mesh_path="test_5/0.obj" density="8000.0" material="Generic" />
+	<part name="1" mesh_path="test_5/1.obj" density="8000.0" material="Generic" />
+	<part name="2" mesh_path="test_5/2.obj" density="8000.0" material="Generic" />
+	<part name="3" mesh_path="test_5/3.obj" density="8000.0" material="Generic" />
+	<part name="4" mesh_path="test_5/4.obj" density="8000.0" material="Generic" />
+	<part name="5" mesh_path="test_5/5.obj" density="8000.0" material="Generic" />
+	<part name="6" mesh_path="test_5/6.obj" density="8000.0" material="Generic" />
+	<part name="7" mesh_path="test_5/7.obj" density="8000.0" material="Generic" />
+	<part name="8" mesh_path="test_5/8.obj" density="8000.0" material="Generic" />
+	<connection type="geometric" part_name1="0" part_name2="2" points_filename="test_5_data/0_2_points.npy" normals_filename="test_5_data/0_2_normals.npy" distances_filename="test_5_data/0_2_distances.npy" />
+	<connection type="geometric" part_name1="1" part_name2="2" points_filename="test_5_data/1_2_points.npy" normals_filename="test_5_data/1_2_normals.npy" distances_filename="test_5_data/1_2_distances.npy" />
+	<connection type="geometric" part_name1="3" part_name2="4" points_filename="test_5_data/3_4_points.npy" normals_filename="test_5_data/3_4_normals.npy" distances_filename="test_5_data/3_4_distances.npy" />
+	<connection type="geometric" part_name1="3" part_name2="6" points_filename="test_5_data/3_6_points.npy" normals_filename="test_5_data/3_6_normals.npy" distances_filename="test_5_data/3_6_distances.npy" />
+	<connection type="geometric" part_name1="3" part_name2="8" points_filename="test_5_data/3_8_points.npy" normals_filename="test_5_data/3_8_normals.npy" distances_filename="test_5_data/3_8_distances.npy" />
+	<connection type="geometric" part_name1="5" part_name2="8" points_filename="test_5_data/5_8_points.npy" normals_filename="test_5_data/5_8_normals.npy" distances_filename="test_5_data/5_8_distances.npy" />
+</assembly>

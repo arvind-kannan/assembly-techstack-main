@@ -1,0 +1,86 @@
+{
+  "source": "Nine user-supplied OBJ files (0.obj through 8.obj)",
+  "scale_factor": 10.0,
+  "units": "mm",
+  "units_note": "OBJ units unspecified; synthetic scale chosen to match other imported test products, not recovered physical dimensions",
+  "assembly_bounds_mm": [
+    61.5914903,
+    100.0,
+    61.5094351
+  ],
+  "contact_tolerance_mm": 0.5,
+  "contact_dot_product_threshold": -0.99,
+  "connections": "Geometric contacts only; no identifiable screws or driver recesses in the supplied meshes",
+  "screw_identification": {
+    "identified_screws": [],
+    "review": "All nine meshes visually inspected. Part 2 is a shaft/pin candidate with no recognizable helical thread or driver head; no Screw_Connection or head type invented."
+  },
+  "base_selection": "Part 3 is the enclosing housing and largest body by enclosed mesh volume; stationary base",
+  "original_sha256": {
+    "0.obj": "9390492d210ba20370dcf62d227d7a79bc1489eecb64e164084ac168377570fd",
+    "1.obj": "486281ee97dc915179ab10896d0ea53ff244ba48b72e2e56ca1ff7a1e806a18b",
+    "2.obj": "668be30bc56e1fcbf9c6e0c4bb92a767c14aec202f6dd458ca3b2c04648f4ade",
+    "3.obj": "0539b59b070bd9b6a7b4ca14ab82ee181b5cba789cd783c0211477a48e94ee27",
+    "4.obj": "acc3bb07cb87f800761e7b915b9fbde973d9db3ea01e268eba9697b9a75bfb8e",
+    "5.obj": "80d42b2e202e208f1657ccaaf7c66f8e2499617875df30059fc65ff68082620b",
+    "6.obj": "c7ebd95570202639bbf6095742a4a3dc7ec067a044bd9046bdf312318ba8d23c",
+    "7.obj": "2d6ec9e3e607cf6b79651f360846d25af627a3f0faefe8456fdc5dc513b6d3d2",
+    "8.obj": "3e59bde763e5df7d5e2d072247f5a07777accc449e8b6675b10fd9ac86cb2c91"
+  },
+  "contact_detection_subdivision_max_edge_mm": 3.0,
+  "contact_detection_meshes_only": true,
+  "prepared_meshes": "Scaled original triangulation, preserving assembled positions",
+  "contact_pairs": [
+    [
+      "0",
+      "2"
+    ],
+    [
+      "1",
+      "2"
+    ],
+    [
+      "3",
+      "4"
+    ],
+    [
+      "3",
+      "6"
+    ],
+    [
+      "3",
+      "8"
+    ],
+    [
+      "5",
+      "8"
+    ]
+  ],
+  "warnings": [
+    "Parts with no contacts: 7"
+  ],
+  "contact_refinement": {
+    "parts": [
+      "1",
+      "7"
+    ],
+    "max_edge_mm": 1.0,
+    "contact_tolerance_mm": 0.5,
+    "dot_product_threshold": -0.99
+  },
+  "verified_full_teardown_graph": {
+    "parallel": true,
+    "robots": 2,
+    "min_separation_mm": 50.0,
+    "states": 32,
+    "transitions": 72,
+    "rejected_parallel_attempts": 60,
+    "all_targets_removed_goal_states": 0,
+    "terminal_parts_present": [
+      "3",
+      "5",
+      "8"
+    ],
+    "note": "Observed with the current straight-removal planner and two-robot simulation cell; not a guarantee of manufactured mechanism behavior"
+  }
+}
